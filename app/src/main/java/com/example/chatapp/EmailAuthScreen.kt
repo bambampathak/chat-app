@@ -1,124 +1,213 @@
 package com.example.chatapp
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import com.google.firebase.auth.FirebaseAuth
-import androidx.compose.material3.Text
-import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
 fun EmailAuthScreen(onLoginSuccess: () -> Unit) {
-
     val context = LocalContext.current
     val auth = FirebaseAuth.getInstance()
 
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
     var isLogin by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
     ) {
-
-        Text(
-            text = if (isLogin) "Login" else "Sign Up",
-            style = MaterialTheme.typography.headlineMedium
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it },
-            label = { Text("Email") }
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("Password") }
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Button(onClick = {
-
-            if (isLogin) {
-
-                // 🔐 LOGIN
-                auth.signInWithEmailAndPassword(email, password)
-                    .addOnSuccessListener {
-                        onLoginSuccess()
-                    }
-                    .addOnFailureListener {
-                        Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show()
-                    }
-
-            } else {
-
-                // 🆕 SIGNUP
-                auth.createUserWithEmailAndPassword(email, password)
-                    .addOnSuccessListener {
-
-                        // 🔥 FIRESTORE SAVE
-                        val user = auth.currentUser
-                        val db = FirebaseFirestore.getInstance()
-
-                        val data = hashMapOf(
-                            "uid" to user?.uid,
-                            "email" to user?.email,
-                            "name" to "User"
-                        )
-
-                        db.collection("users")
-                            .document(user!!.uid)
-                            .set(data)
-
-                        onLoginSuccess()
-                    }
-                    .addOnFailureListener {
-                        Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show()
-                    }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            // App Logo or Icon
+            Surface(
+                modifier = Modifier.size(100.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF25D366).copy(alpha = 0.1f)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        "💬",
+                        fontSize = 48.sp
+                    )
+                }
             }
 
-        }) {
-            Text(if (isLogin) "Login" else "Sign Up")
-        }
+            Spacer(modifier = Modifier.height(32.dp))
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        TextButton(onClick = {
-            isLogin = !isLogin
-        }) {
             Text(
-                if (isLogin)
-                    "Don't have account? Sign Up"
-                else
-                    "Already have account? Login"
+                text = if (isLogin) "Welcome Back" else "Create Account",
+                fontSize = 28.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.Black
             )
+
+            Text(
+                text = if (isLogin) "Sign in to continue" else "Fill in the details to get started",
+                fontSize = 16.sp,
+                color = Color.Gray,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(40.dp))
+
+            if (!isLogin) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Full Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    leadingIcon = { Icon(Icons.Default.Person, null, tint = Color(0xFF25D366)) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF25D366),
+                        focusedLabelColor = Color(0xFF25D366)
+                    )
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Email Address") },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                leadingIcon = { Icon(Icons.Default.Email, null, tint = Color(0xFF25D366)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF25D366),
+                    focusedLabelColor = Color(0xFF25D366)
+                )
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password") },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                leadingIcon = { Icon(Icons.Default.Lock, null, tint = Color(0xFF25D366)) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF25D366),
+                    focusedLabelColor = Color(0xFF25D366)
+                )
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Button(
+                onClick = {
+                    if (email.isEmpty() || password.isEmpty() || (!isLogin && name.isEmpty())) {
+                        Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+                    loading = true
+                    if (isLogin) {
+                        auth.signInWithEmailAndPassword(email, password)
+                            .addOnSuccessListener {
+                                loading = false
+                                onLoginSuccess()
+                            }
+                            .addOnFailureListener {
+                                loading = false
+                                Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show()
+                            }
+                    } else {
+                        auth.createUserWithEmailAndPassword(email, password)
+                            .addOnSuccessListener {
+                                val user = auth.currentUser
+                                val data = hashMapOf(
+                                    "uid" to user?.uid,
+                                    "email" to user?.email,
+                                    "name" to name,
+                                    "status" to "online",
+                                    "about" to "Hey there! I am using ChatApp."
+                                )
+                                FirebaseFirestore.getInstance().collection("users")
+                                    .document(user!!.uid)
+                                    .set(data)
+                                    .addOnSuccessListener {
+                                        loading = false
+                                        onLoginSuccess()
+                                    }
+                            }
+                            .addOnFailureListener {
+                                loading = false
+                                Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
+                enabled = !loading
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                } else {
+                    Text(
+                        text = if (isLogin) "Sign In" else "Create Account",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isLogin) "New to ChatApp? " else "Already have an account? ",
+                    color = Color.Gray
+                )
+                TextButton(onClick = { isLogin = !isLogin }) {
+                    Text(
+                        text = if (isLogin) "Sign Up" else "Log In",
+                        color = Color(0xFF25D366),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }

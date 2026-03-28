@@ -1,43 +1,28 @@
 package com.example.chatapp
 
-import android.content.Context
 import android.net.Uri
-import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -45,246 +30,327 @@ import coil.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
-import kotlin.collections.emptyList
+import java.text.SimpleDateFormat
+import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatusScreen(navController: NavController) {
 
-    val context = LocalContext.current
-    val currentUserId = FirebaseAuth.getInstance().currentUser?.uid
-
+    val currentUserId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     var showSheet by remember { mutableStateOf(false) }
     var statusList by remember { mutableStateOf<List<Status>>(emptyList()) }
     var isUploading by remember { mutableStateOf(false) }
-
     val userMap = remember { mutableStateMapOf<String, UserProfile>() }
+    var friendIds by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    // 🔥 LOAD USERS (DP + NAME)
-    LaunchedEffect(Unit) {
-        FirebaseFirestore.getInstance()
-            .collection("users")
-            .addSnapshotListener { value, _ ->
-                value?.documents?.forEach {
-                    val uid = it.getString("uid") ?: ""
-                    val name = it.getString("name") ?: "User"
-                    val image = it.getString("imageUrl") ?: ""
-
-                    userMap[uid] = UserProfile(uid, name, image)
-                }
+    // Load users
+    DisposableEffect(Unit) {
+        val listener = FirebaseFirestore.getInstance().collection("users").addSnapshotListener { value, _ ->
+            value?.documents?.forEach { doc ->
+                doc.toObject(UserProfile::class.java)?.let { userMap[it.uid] = it }
             }
+        }
+        onDispose { listener.remove() }
     }
 
-    // 🔥 UPLOAD STATUS
-    fun uploadStatus(uri: Uri, type: String) {
+    // 🔥 LOAD FRIENDS
+    DisposableEffect(currentUserId) {
+        if (currentUserId.isEmpty()) return@DisposableEffect onDispose {}
+        
+        val listener = FirebaseFirestore.getInstance().collection("friendRequests")
+            .whereArrayContains("participants", currentUserId)
+            .whereEqualTo("status", "accepted")
+            .addSnapshotListener { value, _ ->
+                friendIds = value?.documents?.mapNotNull {
+                    val from = it.getString("from") ?: ""
+                    val to = it.getString("to") ?: ""
+                    if (from == currentUserId) to else from
+                } ?: emptyList()
+            }
+        onDispose { listener.remove() }
+    }
 
-        isUploading = true
-
-        val ref = FirebaseStorage.getInstance().reference
-            .child("status/${System.currentTimeMillis()}")
-
-        ref.putFile(uri)
-            .addOnSuccessListener {
-
-                ref.downloadUrl.addOnSuccessListener { url ->
-
-                    val status = Status(
-                        userId = currentUserId ?: "",
-                        mediaUrl = url.toString(),
-                        type = type,
-                        seenBy = emptyList(),
-                        timestamp = System.currentTimeMillis()
-                    )
-
-                    FirebaseFirestore.getInstance()
-                        .collection("status")
-                        .add(status)
-
-                    isUploading = false
+    // Load and Cleanup Statuses (24h logic)
+    DisposableEffect(Unit) {
+        val listener = FirebaseFirestore.getInstance().collection("status").addSnapshotListener { value, _ ->
+            val now = System.currentTimeMillis()
+            val validList = mutableListOf<Status>()
+            value?.documents?.forEach { doc ->
+                val status = doc.toObject(Status::class.java)?.copy(id = doc.id)
+                if (status != null) {
+                    if (now - status.timestamp <= 24 * 60 * 60 * 1000) {
+                        validList.add(status)
+                    } else {
+                        FirebaseFirestore.getInstance().collection("status").document(doc.id).delete()
+                    }
                 }
             }
-            .addOnFailureListener {
+            statusList = validList
+        }
+        onDispose { listener.remove() }
+    }
+
+    fun uploadStatus(uri: Uri, type: String) {
+        isUploading = true
+        val ref = FirebaseStorage.getInstance().reference.child("status/${System.currentTimeMillis()}")
+        ref.putFile(uri).addOnSuccessListener {
+            ref.downloadUrl.addOnSuccessListener { url ->
+                val status = Status(
+                    userId = currentUserId,
+                    mediaUrl = url.toString(),
+                    type = type,
+                    timestamp = System.currentTimeMillis()
+                )
+                FirebaseFirestore.getInstance().collection("status").add(status)
                 isUploading = false
             }
+        }.addOnFailureListener { isUploading = false }
     }
 
-    // 🔥 PICKERS
-    val imageLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri -> uri?.let { uploadStatus(it, "image") } }
-
-    val videoLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri -> uri?.let { uploadStatus(it, "video") } }
-
-    // 🔥 LOAD STATUS + AUTO DELETE
-    LaunchedEffect(Unit) {
-        FirebaseFirestore.getInstance()
-            .collection("status")
-            .addSnapshotListener { value, _ ->
-
-                val now = System.currentTimeMillis()
-                val validList = mutableListOf<Status>()
-
-                value?.documents?.forEach {
-
-                    val status = it.toObject(Status::class.java)?.copy(id = it.id)
-
-                    if (status != null) {
-
-                        val diff = now - status.timestamp
-
-                        if (diff <= 24 * 60 * 60 * 1000) {
-                            validList.add(status)
-                        } else {
-                            FirebaseFirestore.getInstance()
-                                .collection("status")
-                                .document(status.id)
-                                .delete()
-                        }
-                    }
-                }
-
-                statusList = validList
-            }
+    val imageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { 
+        it?.let { uploadStatus(it, "image") } 
+    }
+    val videoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { 
+        it?.let { uploadStatus(it, "video") } 
     }
 
-    val groupedStatus = statusList.groupBy { it.userId }
+    // 🔥 FILTER STATUS: Only mine or from friends
+    val filteredStatus = statusList.filter { it.userId == currentUserId || friendIds.contains(it.userId) }
+    val groupedStatus = filteredStatus.groupBy { it.userId }
+    val myStatuses = statusList.filter { it.userId == currentUserId }.sortedByDescending { it.timestamp }
+    
+    // Check if all my statuses have been seen by me
+    val isMyStatusSeen = myStatuses.isNotEmpty() && myStatuses.all { it.seenBy.contains(currentUserId) }
 
-    // 🔥 ANIMATION (UPLOAD ROTATE)
-    val infiniteTransition = rememberInfiniteTransition()
-    val angle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = LinearEasing)
-        )
-    )
-
-    Box(modifier = Modifier.fillMaxSize()) {
-
-        Column {
-
-            // 🔥 ADD STATUS BUTTON
-            Button(
-                onClick = { showSheet = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp)
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color.White
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize()
             ) {
-                Text("Add Status")
-            }
-
-            LazyRow(modifier = Modifier.padding(10.dp)) {
-
-                items(groupedStatus.keys.toList()) { userId ->
-
-                    val userStatuses = groupedStatus[userId] ?: emptyList()
-                    if (userStatuses.isEmpty()) return@items
-
-                    val user = userMap[userId]
-                    val currentUserIdLocal = currentUserId
-
-                    val isSeen = userStatuses.all {
-                        it.seenBy.contains(currentUserIdLocal)
-                    }
-
-                    val borderColor =
-                        if (isSeen) Color.Gray else Color(0xFF25D366)
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                // My Status Section
+                item {
+                    Row(
                         modifier = Modifier
-                            .padding(8.dp)
-                            .clickable {
-                                navController.navigate("statusViewer/$userId")
+                            .fillMaxWidth()
+                            .clickable { 
+                                if (myStatuses.isNotEmpty()) navController.navigate("statusViewer/$currentUserId")
+                                else showSheet = true
                             }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-
-                        AsyncImage(
-                            model = user?.imageUrl ?: "https://i.pravatar.cc/150?img=5",
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(70.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    3.dp,
-                                    if (isUploading && userId == currentUserId)
-                                        Color.Yellow
-                                    else borderColor,
-                                    CircleShape
-                                )
-                                .graphicsLayer {
-                                    if (isUploading && userId == currentUserId) {
-                                        rotationZ = angle
-                                    }
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            val displayImg = if (myStatuses.isNotEmpty()) {
+                                myStatuses.first().mediaUrl
+                            } else {
+                                userMap[currentUserId]?.imageUrl.takeIf { !it.isNullOrEmpty() } ?: "https://i.pravatar.cc/150?u=$currentUserId"
+                            }
+                            
+                            AsyncImage(
+                                model = displayImg,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        width = 2.dp, 
+                                        color = if (myStatuses.isEmpty() || isMyStatusSeen) Color.Gray else Color(0xFF25D366), 
+                                        shape = CircleShape
+                                    ),
+                                contentScale = ContentScale.Crop
+                            )
+                            if (myStatuses.isEmpty()) {
+                                Surface(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .offset(x = 2.dp, y = 2.dp),
+                                    shape = CircleShape,
+                                    color = Color(0xFF25D366),
+                                    border = BorderStroke(2.dp, Color.White)
+                                ) {
+                                    Icon(Icons.Default.Add, null, tint = Color.White, modifier = Modifier.padding(2.dp))
                                 }
-                        )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("My status", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.Black)
+                            Text(
+                                if (myStatuses.isEmpty()) "Tap to add status update" 
+                                else formatStatusTimeLocal(myStatuses.first().timestamp),
+                                color = Color.Gray,
+                                fontSize = 14.sp
+                            )
+                        }
+                        
+                        if (myStatuses.isNotEmpty()) {
+                            IconButton(onClick = { navController.navigate("myStatusDetail") }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Status Menu", tint = Color.Gray)
+                            }
+                        }
+                    }
+                }
 
-                        Text(user?.name ?: "User", color = Color.White)
+                // Divider and Header
+                item {
+                    Text(
+                        "Recent updates",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFFF0F2F5))
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Gray
+                    )
+                }
+
+                // Other Users' Statuses
+                val otherUserIds = groupedStatus.keys.filter { it != currentUserId }.toList()
+                if (otherUserIds.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("No recent updates", color = Color.Gray, fontSize = 14.sp)
+                        }
+                    }
+                } else {
+                    items(otherUserIds) { userId ->
+                        val user = userMap[userId]
+                        val userStatuses = groupedStatus[userId] ?: emptyList()
+                        val isSeen = userStatuses.all { it.seenBy.contains(currentUserId) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { navController.navigate("statusViewer/$userId") }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                val ringColor = if (isSeen) Color.Gray else Color(0xFF25D366)
+                                Box(
+                                    modifier = Modifier
+                                        .size(62.dp)
+                                        .border(2.dp, ringColor, CircleShape)
+                                )
+                                AsyncImage(
+                                    model = user?.imageUrl.takeIf { !it.isNullOrEmpty() } ?: "https://i.pravatar.cc/150?u=$userId",
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Column {
+                                Text(
+                                    user?.name ?: "User",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    color = Color.Black
+                                )
+                                Text(
+                                    formatStatusTimeLocal(userStatuses.maxBy { it.timestamp }.timestamp),
+                                    color = Color.Gray,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                        Divider(
+                            modifier = Modifier.padding(start = 92.dp),
+                            color = Color(0xFFF0F2F5),
+                            thickness = 0.5.dp
+                        )
                     }
                 }
             }
-        }
 
-        // 🔥 CAMERA FAB
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .size(65.dp)
-                .background(Color(0xFF25D366), CircleShape)
-                .clickable { showSheet = true },
-            contentAlignment = Alignment.Center
-        ) {
-
-            Icon(
-                imageVector = Icons.Default.CameraAlt,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(32.dp)
-            )
-
-            Box(
+            // Status FAB (Camera Alt)
+            FloatingActionButton(
+                onClick = { showSheet = true },
+                containerColor = Color(0xFF25D366),
+                contentColor = Color.White,
+                shape = CircleShape,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(22.dp)
-                    .background(Color.White, CircleShape),
-                contentAlignment = Alignment.Center
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
             ) {
-                Text("+", color = Color(0xFF25D366), fontSize = 13.sp)
+                Icon(Icons.Default.CameraAlt, contentDescription = "Add Status")
+            }
+            
+            if (isUploading) {
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color(0xFF25D366))
+                }
             }
         }
     }
 
-    // 🔥 BOTTOM SHEET
     if (showSheet) {
-        ModalBottomSheet(onDismissRequest = { showSheet = false }) {
-
-            Column(modifier = Modifier.padding(20.dp)) {
-
-                Text("Choose Status")
-
-                Text("📸 Photo",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            showSheet = false
-                            imageLauncher.launch("image/*")
-                        }
-                        .padding(12.dp)
-                )
-
-                Text("🎥 Video",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            showSheet = false
-                            videoLauncher.launch("video/*")
-                        }
-                        .padding(12.dp)
-                )
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            containerColor = Color.White
+        ) {
+            Column(modifier = Modifier.padding(24.dp).fillMaxWidth()) {
+                Text("Post a new status", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.Black)
+                Spacer(modifier = Modifier.height(24.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    StatusOption(
+                        icon = Icons.Default.CameraAlt,
+                        label = "Photo",
+                        color = Color(0xFF25D366),
+                        onClick = { showSheet = false; imageLauncher.launch("image/*") }
+                    )
+                    StatusOption(
+                        icon = Icons.Default.CameraAlt,
+                        label = "Video",
+                        color = Color(0xFFE53935),
+                        onClick = { showSheet = false; videoLauncher.launch("video/*") }
+                    )
+                }
+                Spacer(modifier = Modifier.height(32.dp))
             }
         }
     }
+}
+
+@Composable
+fun StatusOption(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Surface(
+            modifier = Modifier.size(56.dp),
+            shape = CircleShape,
+            color = color.copy(alpha = 0.1f)
+        ) {
+            Icon(icon, null, tint = color, modifier = Modifier.padding(16.dp))
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.Black)
+    }
+}
+
+fun formatStatusTimeLocal(timestamp: Long): String {
+    val sdf = SimpleDateFormat("hh:mm a", Locale.getDefault())
+    return sdf.format(Date(timestamp))
 }
