@@ -150,9 +150,21 @@ class MainActivity : ComponentActivity() {
 
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                Log.d("Chat", "Connected")
+                Log.d("Chat", "Connected to Server")
+                // Send identification message if logged in
+                auth.currentUser?.uid?.let { uid ->
+                    val json = JSONObject()
+                    json.put("type", "login")
+                    json.put("uid", uid)
+                    webSocket.send(json.toString())
+                }
             }
-            override fun onMessage(webSocket: WebSocket, text: String) {}
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                Log.d("Chat", "Server: $text")
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.e("Chat", "WebSocket Error: ${t.message}")
+            }
         }
 
         webSocket = client.newWebSocket(request, listener)
@@ -175,6 +187,14 @@ class MainActivity : ComponentActivity() {
                             if (uid != null) {
                                 updateFcmToken(uid)
                                 updateUserStatus(uid, "online")
+                                
+                                // Also send login to server if WebSocket is already open
+                                try {
+                                    val json = JSONObject()
+                                    json.put("type", "login")
+                                    json.put("uid", uid)
+                                    webSocket.send(json.toString())
+                                } catch(e: Exception) {}
                             }
                         }
                         auth.addAuthStateListener(authListener)
@@ -744,6 +764,7 @@ fun ChatScreen(
                         IconButton(
                             onClick = {
                                 if (messageText.isBlank()) return@IconButton
+                                val timestamp = System.currentTimeMillis()
                                 val chatRef = FirebaseFirestore.getInstance().collection("chats").document()
                                 val messageId = chatRef.id
                                 
@@ -751,26 +772,28 @@ fun ChatScreen(
                                     "senderId" to currentUid,
                                     "receiverId" to selectedUserUid,
                                     "message" to messageText,
-                                    "timestamp" to System.currentTimeMillis(),
+                                    "timestamp" to timestamp,
                                     "deletedForEveryone" to false,
                                     "deletedBy" to emptyList<String>(),
                                     "isRead" to false,
                                     "isDelivered" to false
                                 )
                                 
+                                // Write to Firestore (UI keeps working via snapshot listener)
                                 chatRef.set(chat)
                                 
-                                // 🔥 Send Push Notification
-                                selectedUser?.fcmToken?.let { token ->
-                                    if (token.isNotEmpty()) {
-                                        sendPushNotification(
-                                            recipientToken = token,
-                                            title = currentUserName,
-                                            body = messageText,
-                                            senderId = currentUid,
-                                            messageId = messageId
-                                        )
-                                    }
+                                // Send to your custom Server via WebSocket
+                                try {
+                                    val wsJson = JSONObject()
+                                    wsJson.put("type", "chat")
+                                    wsJson.put("senderId", currentUid)
+                                    wsJson.put("receiverId", selectedUserUid)
+                                    wsJson.put("message", messageText)
+                                    wsJson.put("timestamp", timestamp)
+                                    wsJson.put("fcmToken", selectedUser?.fcmToken ?: "")
+                                    webSocket.send(wsJson.toString())
+                                } catch (e: Exception) {
+                                    Log.e("Chat", "WebSocket Send Failed: ${e.message}")
                                 }
                                 
                                 messageText = ""
@@ -893,6 +916,8 @@ fun sendPushNotification(recipientToken: String, title: String, body: String, se
     
     notification.put("title", title)
     notification.put("body", body)
+    notification.put("click_action", "com.example.chatapp.OPEN_CHAT") // Action matches Manifest
+    notification.put("android_channel_id", "chat_notifications")
     notification.put("sound", "default")
     
     data.put("senderId", senderId)
@@ -911,7 +936,6 @@ fun sendPushNotification(recipientToken: String, title: String, body: String, se
         .url("https://fcm.googleapis.com/fcm/send")
         .post(requestBody)
         // ⚠️ IMPORTANT: Replace 'YOUR_SERVER_KEY' with your actual Firebase FCM Server Key
-        // Found in Firebase Console -> Project Settings -> Cloud Messaging (Legacy)
         .addHeader("Authorization", "key=YOUR_SERVER_KEY") 
         .build()
         
