@@ -1,13 +1,18 @@
 package com.example.chatapp
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.animation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -18,21 +23,22 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.chatapp.navigation.BottomNavItem
+import com.example.chatapp.ui.theme.*
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(navController: NavController) {
-
+fun MainScreen(navController: NavController, onThemeChange: (Color) -> Unit) {
     val bottomNavController = rememberNavController()
     val currentUserId = FirebaseAuth.getInstance().currentUser?.uid ?: ""
     var pendingRequestCount by remember { mutableStateOf(0) }
+    var showThemePicker by remember { mutableStateOf(false) }
 
-    // 🔥 Listen for pending friend requests
+    val accent = LocalCustomColors.current.accent
+
     DisposableEffect(currentUserId) {
         if (currentUserId.isEmpty()) return@DisposableEffect onDispose {}
-        
         val listener = FirebaseFirestore.getInstance().collection("friendRequests")
             .whereEqualTo("to", currentUserId)
             .whereEqualTo("status", "pending")
@@ -42,80 +48,83 @@ fun MainScreen(navController: NavController) {
         onDispose { listener.remove() }
     }
 
-    val currentRoute = bottomNavController.currentBackStackEntryAsState().value?.destination?.route
+    val navBackStackEntry by bottomNavController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
     
     val title = when (currentRoute) {
-        "chats" -> "ChatApp"
+        "chats" -> "Messages"
         "users" -> "Friends"
-        "status" -> "Status"
-        "profile" -> "Profile"
-        else -> "ChatApp"
+        "status" -> "Updates"
+        "profile" -> "Settings"
+        else -> "Messages"
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { 
-                    Text(
-                        text = title, 
-                        fontWeight = FontWeight.Bold,
-                        color = if (title == "ChatApp") Color(0xFF25D366) else Color.Black,
-                        fontSize = 22.sp
-                    ) 
+                    AnimatedContent(targetState = title, label = "title") { targetTitle ->
+                        Text(targetTitle, fontWeight = FontWeight.Bold, fontSize = 24.sp) 
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showThemePicker = true }) {
+                        Icon(Icons.Default.Palette, null, tint = accent)
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.White,
-                    titleContentColor = Color.Black
-                ),
-                windowInsets = WindowInsets.statusBars
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                )
             )
         },
         bottomBar = {
             NavigationBar(
-                containerColor = Color.White,
-                tonalElevation = 8.dp
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp,
+                modifier = Modifier.navigationBarsPadding()
             ) {
-
-                val items = listOf(
-                    BottomNavItem.Chats,
-                    BottomNavItem.Users,
-                    BottomNavItem.Status,
-                    BottomNavItem.Profile
-                )
-
+                val items = listOf(BottomNavItem.Chats, BottomNavItem.Users, BottomNavItem.Status, BottomNavItem.Profile)
                 items.forEach { item ->
+                    val isSelected = currentRoute == item.route
                     NavigationBarItem(
-                        selected = currentRoute == item.route,
+                        selected = isSelected,
                         onClick = {
                             if (currentRoute != item.route) {
-                                bottomNavController.navigate(item.route) {
+                                bottomNavController.navigate(item.route) { 
                                     popUpTo("chats")
-                                    launchSingleTop = true
+                                    launchSingleTop = true 
                                 }
                             }
                         },
                         icon = {
-                            if (item == BottomNavItem.Users && pendingRequestCount > 0) {
-                                BadgedBox(
-                                    badge = {
-                                        Badge(containerColor = Color(0xFF25D366)) {
-                                            Text(pendingRequestCount.toString(), color = Color.White)
-                                        }
-                                    }
-                                ) {
-                                    Icon(item.icon, null)
+                            BadgedBox(
+                                badge = { 
+                                    if (item == BottomNavItem.Users && pendingRequestCount > 0) {
+                                        Badge { Text(pendingRequestCount.toString()) } 
+                                    } 
                                 }
-                            } else {
-                                Icon(item.icon, null)
+                            ) {
+                                Icon(
+                                    imageVector = item.icon, 
+                                    contentDescription = item.title
+                                )
                             }
                         },
-                        label = { Text(item.title) },
+                        label = { 
+                            Text(
+                                text = item.title,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                            ) 
+                        },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color(0xFF25D366),
-                            selectedTextColor = Color(0xFF25D366),
-                            indicatorColor = Color(0xFFE7FCEF),
-                            unselectedIconColor = Color.Gray,
-                            unselectedTextColor = Color.Gray
+                            selectedIconColor = accent,
+                            selectedTextColor = accent,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            indicatorColor = accent.copy(alpha = 0.1f)
                         )
                     )
                 }
@@ -123,49 +132,48 @@ fun MainScreen(navController: NavController) {
         }
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
-            NavHost(
-                bottomNavController,
-                startDestination = "chats"
-            ) {
-                composable("chats") {
-                    ChatListScreen(
-                        onChatClick = { user ->
-                            navController.navigate("chat/${user.uid}/${user.name}")
-                        },
-                        onProfileClick = {
-                            bottomNavController.navigate("profile")
-                        }
-                    )
-                }
+            NavHost(bottomNavController, startDestination = "chats") {
+                composable("chats") { ChatListScreen(onChatClick = { navController.navigate("chat/${it.uid}/${it.name}") }, onProfileClick = {}) }
+                composable("users") { UsersScreen(onUserClick = { navController.navigate("chat/${it.uid}/${it.name}") }) }
+                composable("status") { StatusScreen(navController) }
+                composable("profile") { ProfileSetupScreen(onProfileCreated = { bottomNavController.navigate("chats") }, onBack = { bottomNavController.popBackStack() }, onLogout = { navController.navigate("auth") { popUpTo(0) } }) }
+            }
 
-                composable("users") {
-                    UsersScreen(
-                        onUserClick = { user ->
-                            navController.navigate("chat/${user.uid}/${user.name}")
-                        }
-                    )
-                }
-
-                composable("status") {
-                    StatusScreen(navController)
-                }
-
-                composable("profile") {
-                    ProfileSetupScreen(
-                        onProfileCreated = {
-                            bottomNavController.navigate("chats")
-                        },
-                        onBack = {
-                            bottomNavController.popBackStack()
-                        },
-                        onLogout = {
-                            navController.navigate("auth") {
-                                popUpTo(0)
-                            }
-                        }
-                    )
-                }
+            if (showThemePicker) {
+                ThemePickerDialog(
+                    onDismiss = { showThemePicker = false },
+                    onColorSelect = { onThemeChange(it); showThemePicker = false }
+                )
             }
         }
     }
+}
+
+@Composable
+fun ThemePickerDialog(onDismiss: () -> Unit, onColorSelect: (Color) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose Accent", fontWeight = FontWeight.Bold) },
+        text = {
+            val colors = listOf(BlueAccent, EmeraldAccent, RoseAccent, VioletAccent, AmberAccent)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                colors.forEach { color ->
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(color)
+                            .clickable { onColorSelect(color) }
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = MaterialTheme.colorScheme.onSurface) } },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(28.dp)
+    )
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import com.example.chatapp.ui.theme.LocalCustomColors
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
@@ -43,6 +45,7 @@ fun StatusScreen(navController: NavController) {
     var isUploading by remember { mutableStateOf(false) }
     val userMap = remember { mutableStateMapOf<String, UserProfile>() }
     var friendIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    val accent = LocalCustomColors.current.accent
 
     // Load users
     DisposableEffect(Unit) {
@@ -125,7 +128,7 @@ fun StatusScreen(navController: NavController) {
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color.White
+        color = MaterialTheme.colorScheme.background
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
@@ -144,33 +147,35 @@ fun StatusScreen(navController: NavController) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(contentAlignment = Alignment.BottomEnd) {
-                            val displayImg = if (myStatuses.isNotEmpty()) {
-                                myStatuses.first().mediaUrl
-                            } else {
-                                userMap[currentUserId]?.imageUrl.takeIf { !it.isNullOrEmpty() } ?: "https://i.pravatar.cc/150?u=$currentUserId"
-                            }
+                            val user = userMap[currentUserId]
+                            val ringColor = if (myStatuses.isEmpty() || isMyStatusSeen) MaterialTheme.colorScheme.outline else accent
                             
-                            AsyncImage(
-                                model = displayImg,
-                                contentDescription = null,
+                            Box(
                                 modifier = Modifier
                                     .size(60.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        width = 2.dp, 
-                                        color = if (myStatuses.isEmpty() || isMyStatusSeen) Color.Gray else Color(0xFF25D366), 
-                                        shape = CircleShape
-                                    ),
-                                contentScale = ContentScale.Crop
-                            )
+                                    .border(2.dp, ringColor, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (myStatuses.isNotEmpty()) {
+                                    AsyncImage(
+                                        model = myStatuses.first().mediaUrl,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(52.dp).clip(CircleShape),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    StatusAvatarPlaceholder(user = user, accent = accent)
+                                }
+                            }
+
                             if (myStatuses.isEmpty()) {
                                 Surface(
                                     modifier = Modifier
-                                        .size(22.dp)
+                                        .size(20.dp)
                                         .offset(x = 2.dp, y = 2.dp),
                                     shape = CircleShape,
-                                    color = Color(0xFF25D366),
-                                    border = BorderStroke(2.dp, Color.White)
+                                    color = accent,
+                                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.background)
                                 ) {
                                     Icon(Icons.Default.Add, null, tint = Color.White, modifier = Modifier.padding(2.dp))
                                 }
@@ -178,34 +183,35 @@ fun StatusScreen(navController: NavController) {
                         }
                         Spacer(modifier = Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("My status", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.Black)
+                            Text("My status", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 if (myStatuses.isEmpty()) "Tap to add status update" 
                                 else formatStatusTimeLocal(myStatuses.first().timestamp),
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                 fontSize = 14.sp
                             )
                         }
                         
                         if (myStatuses.isNotEmpty()) {
                             IconButton(onClick = { navController.navigate("myStatusDetail") }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Status Menu", tint = Color.Gray)
+                                Icon(Icons.Default.MoreVert, contentDescription = "Status Menu", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                             }
                         }
                     }
                 }
 
-                // Divider and Header
+                // Header
                 item {
                     Text(
                         "Recent updates",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFF0F2F5))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                             .padding(horizontal = 16.dp, vertical = 8.dp),
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.Gray
+                        color = accent,
+                        letterSpacing = 1.sp
                     )
                 }
 
@@ -216,10 +222,10 @@ fun StatusScreen(navController: NavController) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(32.dp),
+                                .padding(48.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("No recent updates", color = Color.Gray, fontSize = 14.sp)
+                            Text("No recent updates", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), fontSize = 14.sp)
                         }
                     }
                 } else {
@@ -236,20 +242,24 @@ fun StatusScreen(navController: NavController) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                val ringColor = if (isSeen) Color.Gray else Color(0xFF25D366)
+                                val ringColor = if (isSeen) MaterialTheme.colorScheme.outline else accent
                                 Box(
                                     modifier = Modifier
                                         .size(62.dp)
-                                        .border(2.dp, ringColor, CircleShape)
-                                )
-                                AsyncImage(
-                                    model = user?.imageUrl.takeIf { !it.isNullOrEmpty() } ?: "https://i.pravatar.cc/150?u=$userId",
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
+                                        .border(2.dp, ringColor, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (user?.imageUrl?.isNotEmpty() == true) {
+                                        AsyncImage(
+                                            model = user.imageUrl,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(54.dp).clip(CircleShape),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        StatusAvatarPlaceholder(user = user, accent = accent, size = 54.dp)
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.width(16.dp))
                             Column {
@@ -257,28 +267,28 @@ fun StatusScreen(navController: NavController) {
                                     user?.name ?: "User",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
-                                    color = Color.Black
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     formatStatusTimeLocal(userStatuses.maxBy { it.timestamp }.timestamp),
-                                    color = Color.Gray,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                     fontSize = 14.sp
                                 )
                             }
                         }
                         Divider(
                             modifier = Modifier.padding(start = 92.dp),
-                            color = Color(0xFFF0F2F5),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                             thickness = 0.5.dp
                         )
                     }
                 }
             }
 
-            // Status FAB (Camera Alt)
+            // Status FAB
             FloatingActionButton(
                 onClick = { showSheet = true },
-                containerColor = Color(0xFF25D366),
+                containerColor = accent,
                 contentColor = Color.White,
                 shape = CircleShape,
                 modifier = Modifier
@@ -290,7 +300,7 @@ fun StatusScreen(navController: NavController) {
             
             if (isUploading) {
                 Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFF25D366))
+                    CircularProgressIndicator(color = accent)
                 }
             }
         }
@@ -299,11 +309,11 @@ fun StatusScreen(navController: NavController) {
     if (showSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSheet = false },
-            containerColor = Color.White
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
-            Column(modifier = Modifier.padding(24.dp).fillMaxWidth()) {
-                Text("Post a new status", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.Black)
-                Spacer(modifier = Modifier.height(24.dp))
+            Column(modifier = Modifier.padding(24.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Share your moment", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(modifier = Modifier.height(32.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -311,19 +321,38 @@ fun StatusScreen(navController: NavController) {
                     StatusOption(
                         icon = Icons.Default.CameraAlt,
                         label = "Photo",
-                        color = Color(0xFF25D366),
+                        color = accent,
                         onClick = { showSheet = false; imageLauncher.launch("image/*") }
                     )
                     StatusOption(
                         icon = Icons.Default.CameraAlt,
                         label = "Video",
-                        color = Color(0xFFE53935),
+                        color = Color(0xFFEF5350),
                         onClick = { showSheet = false; videoLauncher.launch("video/*") }
                     )
                 }
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(48.dp))
             }
         }
+    }
+}
+
+@Composable
+fun StatusAvatarPlaceholder(user: UserProfile?, accent: Color, size: androidx.compose.ui.unit.Dp = 52.dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.1f)),
+        contentAlignment = Alignment.Center
+    ) {
+        val initial = user?.name?.firstOrNull()?.uppercase() ?: "?"
+        Text(
+            text = initial,
+            fontSize = (size.value * 0.4).sp,
+            fontWeight = FontWeight.Bold,
+            color = accent
+        )
     }
 }
 
@@ -339,14 +368,14 @@ fun StatusOption(
         modifier = Modifier.clickable(onClick = onClick)
     ) {
         Surface(
-            modifier = Modifier.size(56.dp),
-            shape = CircleShape,
+            modifier = Modifier.size(64.dp),
+            shape = RoundedCornerShape(20.dp),
             color = color.copy(alpha = 0.1f)
         ) {
-            Icon(icon, null, tint = color, modifier = Modifier.padding(16.dp))
+            Icon(icon, null, tint = color, modifier = Modifier.padding(20.dp))
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.Black)
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

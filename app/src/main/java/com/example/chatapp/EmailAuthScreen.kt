@@ -1,20 +1,20 @@
 package com.example.chatapp
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.chatapp.ui.theme.LocalCustomColors
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -36,6 +37,8 @@ fun EmailAuthScreen(onLoginSuccess: () -> Unit) {
     var isLogin by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
 
+    val accent = LocalCustomColors.current.accent
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
@@ -43,98 +46,90 @@ fun EmailAuthScreen(onLoginSuccess: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
+                .padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // App Logo or Icon
-            Surface(
-                modifier = Modifier.size(100.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = Color(0xFF25D366).copy(alpha = 0.1f)
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .background(accent, RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Text("C", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(modifier = Modifier.height(48.dp))
+
+            AnimatedContent(
+                targetState = isLogin,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(300)) togetherWith fadeOut(animationSpec = tween(300))
+                }, label = "header"
+            ) { loginState ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "💬",
-                        fontSize = 48.sp
+                        text = if (loginState) "Welcome back" else "Get started",
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        letterSpacing = (-1).sp
+                    )
+                    Text(
+                        text = if (loginState) "Please enter your details" else "Create your account",
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(top = 8.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(48.dp))
 
-            Text(
-                text = if (isLogin) "Welcome Back" else "Create Account",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.Black
-            )
-
-            Text(
-                text = if (isLogin) "Sign in to continue" else "Fill in the details to get started",
-                fontSize = 16.sp,
-                color = Color.Gray,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-
-            Spacer(modifier = Modifier.height(40.dp))
-
-            if (!isLogin) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Full Name") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    leadingIcon = { Icon(Icons.Default.Person, null, tint = Color(0xFF25D366)) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF25D366),
-                        focusedLabelColor = Color(0xFF25D366)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = !isLogin,
+                    enter = slideInVertically { it / 2 } + fadeIn(),
+                    exit = slideOutVertically { it / 2 } + fadeOut()
+                ) {
+                    ModernTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        placeholder = "Full Name",
+                        icon = Icons.Outlined.Person,
+                        accent = accent
                     )
+                }
+
+                ModernTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    placeholder = "Email address",
+                    icon = Icons.Outlined.Email,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    accent = accent
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+
+                ModernTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    placeholder = "Password",
+                    icon = Icons.Outlined.Lock,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    accent = accent
+                )
             }
-
-            OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Email Address") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                leadingIcon = { Icon(Icons.Default.Email, null, tint = Color(0xFF25D366)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF25D366),
-                    focusedLabelColor = Color(0xFF25D366)
-                )
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                leadingIcon = { Icon(Icons.Default.Lock, null, tint = Color(0xFF25D366)) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF25D366),
-                    focusedLabelColor = Color(0xFF25D366)
-                )
-            )
 
             Spacer(modifier = Modifier.height(32.dp))
 
             Button(
                 onClick = {
                     if (email.isEmpty() || password.isEmpty() || (!isLogin && name.isEmpty())) {
-                        Toast.makeText(context, "Please fill all fields", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "All fields are required", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
                     loading = true
@@ -146,7 +141,7 @@ fun EmailAuthScreen(onLoginSuccess: () -> Unit) {
                             }
                             .addOnFailureListener {
                                 loading = false
-                                Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Authentication failed", Toast.LENGTH_SHORT).show()
                             }
                     } else {
                         auth.createUserWithEmailAndPassword(email, password)
@@ -176,38 +171,67 @@ fun EmailAuthScreen(onLoginSuccess: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = accent),
                 enabled = !loading
             ) {
                 if (loading) {
-                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
-                    Text(
-                        text = if (isLogin) "Sign In" else "Create Account",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text(text = if (isLogin) "Continue" else "Create account", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (isLogin) "New to ChatApp? " else "Already have an account? ",
-                    color = Color.Gray
+                    text = if (isLogin) "Don't have an account? " else "Already have an account? ",
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    fontSize = 14.sp
                 )
                 TextButton(onClick = { isLogin = !isLogin }) {
                     Text(
-                        text = if (isLogin) "Sign Up" else "Log In",
-                        color = Color(0xFF25D366),
-                        fontWeight = FontWeight.Bold
+                        text = if (isLogin) "Sign up" else "Log in",
+                        color = accent,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
                     )
                 }
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ModernTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    accent: Color
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(placeholder, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)) },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        leadingIcon = { Icon(icon, contentDescription = null, tint = accent.copy(alpha = 0.7f), modifier = Modifier.size(20.dp)) },
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        singleLine = true,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            cursorColor = accent,
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+        )
+    )
 }

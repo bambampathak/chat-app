@@ -1,5 +1,6 @@
 package com.example.chatapp
 
+import androidx.compose.animation.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,9 +22,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Filter
 import java.text.SimpleDateFormat
 import java.util.*
 import coil.compose.AsyncImage
+import com.example.chatapp.ui.theme.LocalCustomColors
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -30,20 +34,18 @@ fun ChatListScreen(
     onChatClick: (UserProfile) -> Unit,
     onProfileClick: () -> Unit
 ) {
-
     var chats by remember { mutableStateOf<List<ChatPreview>>(emptyList()) }
     var friendIds by remember { mutableStateOf<List<String>>(emptyList()) }
     val unreadCounts = remember { mutableStateMapOf<String, Int>() }
     var chatToDelete by remember { mutableStateOf<ChatPreview?>(null) }
-
-    val currentUid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
-
     val userMap = remember { mutableStateMapOf<String, UserProfile>() }
+    
+    val currentUid = FirebaseAuth.getInstance().currentUser?.uid ?: ""
+    val accent = LocalCustomColors.current.accent
 
-    // 🔥 LOAD FRIENDS
+    // Load Friends
     DisposableEffect(currentUid) {
         if (currentUid.isEmpty()) return@DisposableEffect onDispose {}
-        
         val listener = FirebaseFirestore.getInstance().collection("friendRequests")
             .whereArrayContains("participants", currentUid)
             .whereEqualTo("status", "accepted")
@@ -57,10 +59,24 @@ fun ChatListScreen(
         onDispose { listener.remove() }
     }
 
-    // 🔥 LOAD UNREAD COUNTS
+    // Load Users
     DisposableEffect(currentUid) {
         if (currentUid.isEmpty()) return@DisposableEffect onDispose {}
-        
+        val listener = FirebaseFirestore.getInstance().collection("users")
+            .addSnapshotListener { result, _ ->
+                result?.forEach {
+                    val profile = it.toObject(UserProfile::class.java)
+                    if (profile != null) {
+                        userMap[profile.uid] = profile
+                    }
+                }
+            }
+        onDispose { listener.remove() }
+    }
+
+    // Load Unread Counts
+    DisposableEffect(currentUid) {
+        if (currentUid.isEmpty()) return@DisposableEffect onDispose {}
         val listener = FirebaseFirestore.getInstance().collection("chats")
             .whereEqualTo("receiverId", currentUid)
             .whereEqualTo("isRead", false)
@@ -79,28 +95,15 @@ fun ChatListScreen(
         onDispose { listener.remove() }
     }
 
-    // 🔥 LOAD USERS
-    LaunchedEffect(Unit) {
-        FirebaseFirestore.getInstance()
-            .collection("users")
-            .get()
-            .addOnSuccessListener { result ->
-                result.forEach {
-                    val uid = it.getString("uid")
-                    val name = it.getString("name")
-                    val imageUrl = it.getString("imageUrl") ?: ""
-                    if (uid != null && name != null) {
-                        userMap[uid] = UserProfile(uid, name, imageUrl)
-                    }
-                }
-            }
-    }
-
-    // 🔥 LOAD CHATS
-    DisposableEffect(friendIds) {
+    // Load Chats
+    DisposableEffect(friendIds, currentUid) {
+        if (currentUid.isEmpty()) return@DisposableEffect onDispose {}
         val listener = FirebaseFirestore.getInstance()
             .collection("chats")
-            .orderBy("timestamp")
+            .where(Filter.or(
+                Filter.equalTo("senderId", currentUid),
+                Filter.equalTo("receiverId", currentUid)
+            ))
             .addSnapshotListener { value, _ ->
                 val map = mutableMapOf<String, ChatPreview>()
                 value?.documents?.forEach {
@@ -111,21 +114,14 @@ fun ChatListScreen(
                     val deletedBy = (it.get("deletedBy") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
 
                     if (sender == null || receiver == null || msg == null) return@forEach
-                    if (sender != currentUid && receiver != currentUid) return@forEach
                     if (deletedBy.contains(currentUid)) return@forEach
 
                     val otherUserId = if (sender == currentUid) receiver else sender
-                    
                     if (!friendIds.contains(otherUserId)) return@forEach
 
                     val existing = map[otherUserId]
                     if (existing == null || time > existing.timestamp) {
-                        map[otherUserId] = ChatPreview(
-                            uid = otherUserId,
-                            name = "",
-                            lastMessage = msg,
-                            timestamp = time
-                        )
+                        map[otherUserId] = ChatPreview(otherUserId, "", msg, time)
                     }
                 }
                 chats = map.values.toList().sortedByDescending { it.timestamp }
@@ -133,86 +129,83 @@ fun ChatListScreen(
         onDispose { listener.remove() }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color.White
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (chats.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No chats yet. Add some friends!", color = Color.Gray)
-                }
-            } else {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(chats) { chat ->
-                        val user = userMap[chat.uid]
-                        val unreadCount = unreadCounts[chat.uid] ?: 0
-
-                        ChatListItem(
-                            user = user ?: UserProfile(chat.uid, "Loading...", ""),
-                            lastMessage = chat.lastMessage,
-                            timestamp = chat.timestamp,
-                            unreadCount = unreadCount,
-                            onClick = { onChatClick(user ?: UserProfile(chat.uid, "Unknown", "")) },
-                            onLongClick = { chatToDelete = chat }
-                        )
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        if (chats.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("No conversations yet", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), fontSize = 16.sp)
+                    TextButton(onClick = { /* Could navigate to users */ }) {
+                        Text("Find friends to chat with", color = accent)
                     }
                 }
             }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)
+            ) {
+                items(chats, key = { it.uid }) { chat ->
+                    val user = userMap[chat.uid]
+                    val unreadCount = unreadCounts[chat.uid] ?: 0
 
-            if (chatToDelete != null) {
-                AlertDialog(
-                    onDismissRequest = { chatToDelete = null },
-                    title = { Text("Delete Chat") },
-                    text = { Text("Are you sure you want to delete this full chat? This will hide all messages from your list.") },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            chatToDelete?.let { clearChat(currentUid, it.uid) }
-                            chatToDelete = null
-                        }) {
-                            Text("Delete", color = Color.Red)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { chatToDelete = null }) {
-                            Text("Cancel")
-                        }
-                    }
-                )
+                    ChatListItemModern(
+                        user = user ?: UserProfile(chat.uid, "User", ""),
+                        lastMessage = chat.lastMessage,
+                        timestamp = chat.timestamp,
+                        unreadCount = unreadCount,
+                        accentColor = accent,
+                        onClick = { onChatClick(user ?: UserProfile(chat.uid, "User", "")) },
+                        onLongClick = { chatToDelete = chat }
+                    )
+                }
             }
+        }
+
+        if (chatToDelete != null) {
+            AlertDialog(
+                onDismissRequest = { chatToDelete = null },
+                title = { Text("Delete Chat", fontWeight = FontWeight.Bold) },
+                text = { Text("This will hide the conversation from your list.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        chatToDelete?.let { clearChat(currentUid, it.uid) }
+                        chatToDelete = null
+                    }) {
+                        Text("Delete", color = Color.Red, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { chatToDelete = null }) {
+                        Text("Cancel", color = MaterialTheme.colorScheme.onSurface)
+                    }
+                },
+                shape = RoundedCornerShape(28.dp),
+                containerColor = MaterialTheme.colorScheme.surface
+            )
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ChatListItem(
+fun ChatListItemModern(
     user: UserProfile,
     lastMessage: String,
     timestamp: Long,
     unreadCount: Int,
+    accentColor: Color,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AsyncImage(
-            model = user.imageUrl.takeIf { it.isNotEmpty() } ?: "https://i.pravatar.cc/150?u=${user.uid}",
-            contentDescription = null,
-            modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(Color(0xFFF0F2F5)),
-            contentScale = ContentScale.Crop
-        )
+        // No random avatar, use initials if no image
+        UserAvatarLarge(user = user, accent = accentColor)
 
         Spacer(modifier = Modifier.width(16.dp))
 
@@ -224,21 +217,21 @@ fun ChatListItem(
             ) {
                 Text(
                     text = user.name,
-                    fontSize = 16.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.Black,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = formatTimeChat(timestamp),
                     fontSize = 12.sp,
-                    color = if (unreadCount > 0) Color(0xFF25D366) else Color.Gray,
+                    color = if (unreadCount > 0) accentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     fontWeight = if (unreadCount > 0) FontWeight.Bold else FontWeight.Normal
                 )
             }
             
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -247,7 +240,7 @@ fun ChatListItem(
             ) {
                 Text(
                     text = lastMessage,
-                    color = if (unreadCount > 0) Color.Black else Color.Gray,
+                    color = if (unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     maxLines = 1,
                     fontSize = 14.sp,
                     overflow = TextOverflow.Ellipsis,
@@ -260,7 +253,7 @@ fun ChatListItem(
                         modifier = Modifier
                             .padding(start = 8.dp)
                             .size(22.dp)
-                            .background(Color(0xFF25D366), CircleShape),
+                            .background(accentColor, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -272,6 +265,37 @@ fun ChatListItem(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun UserAvatarLarge(user: UserProfile, accent: Color) {
+    if (!user.imageUrl.isNullOrEmpty()) {
+        AsyncImage(
+            model = user.imageUrl,
+            contentDescription = null,
+            modifier = Modifier
+                .size(60.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(60.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.1f)),
+            contentAlignment = Alignment.Center
+        ) {
+            val initial = user.name.firstOrNull()?.uppercase() ?: "?"
+            Text(
+                text = initial,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = accent
+            )
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,7 +50,9 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.compose.LocalImageLoader
 import coil.decode.VideoFrameDecoder
+import com.example.chatapp.ui.theme.BlueAccent
 import com.example.chatapp.ui.theme.ChatAppTheme
+import com.example.chatapp.ui.theme.LocalCustomColors
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -171,8 +174,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            CompositionLocalProvider(LocalImageLoader provides imageLoader) {
-                ChatAppTheme {
+            var accentColor by remember { mutableStateOf(BlueAccent) }
+            
+            ChatAppTheme(accentColor = accentColor) {
+                CompositionLocalProvider(LocalImageLoader provides imageLoader) {
                     val context = this
                     val prefs = context.getSharedPreferences("chat_prefs", MODE_PRIVATE)
                     val isLoggedInStored = prefs.getBoolean("isLoggedIn", false)
@@ -263,7 +268,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         composable("main") {
-                            MainScreen(navController)
+                            MainScreen(navController, onThemeChange = { accentColor = it })
                         }
 
                         composable("chat/{userId}/{userName}") { backStackEntry ->

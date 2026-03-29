@@ -11,8 +11,9 @@ fun updateUserStatus(uid: String, status: String): Task<Void> {
         "isOnline" to (status == "online"),
         "lastSeen" to System.currentTimeMillis()
     )
+    // Use .update() instead of .set() to avoid creating a new document if it doesn't exist
     return FirebaseFirestore.getInstance().collection("users").document(uid)
-        .set(updates, SetOptions.merge())
+        .update(updates)
 }
 
 fun saveUserToFirestore(name: String, imageUrl: String, about: String = "Hey there! I am using ChatApp.") {
